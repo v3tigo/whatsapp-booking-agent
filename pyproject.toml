@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "whatsapp-booking-agent"
+version = "0.1.0"
+description = "WhatsApp-first appointment booking automation for clinics, salons, consultants and service businesses (working prototype, standard library only)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Daniel Kienabere-Kalada (v3tigo)" }]
+keywords = ["whatsapp", "booking", "automation", "n8n", "chatbot", "appointments"]
+dependencies = []
+
+[project.scripts]
+whatsapp-booking-agent = "whatsapp_booking_agent.cli:main"
+
+[tool.setuptools]
+packages = ["whatsapp_booking_agent"]

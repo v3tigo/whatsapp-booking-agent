@@ -1,0 +1,305 @@
+{
+  "name": "WhatsApp Booking Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WhatsApp Booking Agent\nWebhook -> parse -> booking logic (this repo's Python service or a Code node port) -> reply via WhatsApp Cloud API.\nReplace ALL placeholder credentials/URLs before activating. Never commit real tokens.",
+        "height": 180,
+        "width": 420
+      },
+      "id": "sticky-note---overview",
+      "name": "Sticky Note - Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -200,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-booking",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "whatsapp-webhook-(post)",
+      "name": "WhatsApp Webhook (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mirrors whatsapp_booking_agent.whatsapp.parse_webhook\nconst value = $input.first().json.body?.entry?.[0]?.changes?.[0]?.value ?? {};\nif (!value.messages) return [{ json: { kind: 'status_callback' } }]; // delivery/read receipts: ignore safely\nconst m = value.messages[0];\nreturn [{ json: { kind: 'message', message_id: m.id, from: m.from, text: m.text?.body ?? m.button?.text ?? '', phone_number_id: value.metadata?.phone_number_id } }];"
+      },
+      "id": "parse-webhook-payload",
+      "name": "Parse Webhook Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.kind }}",
+              "rightValue": "message",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "is-customer-message?",
+      "name": "Is Customer Message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-BOOKING-SERVICE.example.com/handle-message",
+        "sendBody": true,
+        "contentType": "json",
+        "jsonBody": "={{ JSON.stringify({ message_id: $json.message_id, from: $json.from, text: $json.text }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "run-booking-agent",
+      "name": "Run Booking Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        -80
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Booking service API key (placeholder)"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/{{ $json.phone_number_id }}/messages",
+        "sendBody": true,
+        "contentType": "json",
+        "jsonBody": "={{ JSON.stringify($json.reply_payload) }}",
+        "options": {}
+      },
+      "id": "send-whatsapp-reply",
+      "name": "Send WhatsApp Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        -80
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "WhatsApp Cloud API token (placeholder)"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.booking_created }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "booking-created?",
+      "name": "Booking Created?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "REPLACE_WITH_CALENDAR_ID",
+          "mode": "id"
+        },
+        "start": "={{ $json.booking.start }}",
+        "end": "={{ $json.booking.end }}",
+        "additionalFields": {
+          "summary": "={{ $json.booking.service_name }} - {{ $json.booking.customer_name }}",
+          "description": "WhatsApp booking ref {{ $json.booking.id }}"
+        }
+      },
+      "id": "create-google-calendar-event",
+      "name": "Create Google Calendar Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        1440,
+        -180
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Calendar (placeholder)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// In production: write reminder rows (booking_id, send_at, template) to your DB/CRM;\n// a scheduled workflow sends template messages at send_at (outside the 24h window).\nreturn ($json.reminders ?? []).map(r => ({ json: r }));"
+      },
+      "id": "schedule-reminders-(24h-+-2h)",
+      "name": "Schedule Reminders (24h + 2h)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "EVENT_RECEIVED",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "acknowledge-webhook",
+      "name": "Acknowledge Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Error branch: log + alert a human (Slack/email/CRM task) so no customer is left hanging.\n// Wire this node's output to your alert channel. Never include API tokens in alerts.\nreturn [{ json: { alert: 'WhatsApp booking workflow error', at: new Date().toISOString(), detail: $input.first().json } }];"
+      },
+      "id": "error-handler---alert-team",
+      "name": "Error Handler - Alert Team",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        160
+      ]
+    }
+  ],
+  "connections": {
+    "WhatsApp Webhook (POST)": {
+      "main": [
+        [
+          {
+            "node": "Parse Webhook Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Webhook Payload": {
+      "main": [
+        [
+          {
+            "node": "Is Customer Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Customer Message?": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Booking Agent": {
+      "main": [
+        [
+          {
+            "node": "Error Handler - Alert Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp Reply": {
+      "main": [
+        [
+          {
+            "node": "Error Handler - Alert Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking Created?": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Lagos"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {}
+}
